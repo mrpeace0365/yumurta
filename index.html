@@ -65,6 +65,7 @@
       <div class="acts"><button class="btn" id="bSnd">SES: AÇIK</button><button class="btn" id="bDef">VARSAYILANA DÖN</button><button class="btn" data-close>KAPAT</button></div>
     </div>
     <div id="tabScores" hidden>
+      <p class="note" id="scStat" style="margin-top:0"></p>
       <table class="sc"><thead><tr><th>NO</th><th>AD</th><th class="n">SKOR</th><th class="n">SAHNE</th><th class="n">TARİH</th></tr></thead><tbody id="scRows"></tbody></table>
       <div class="acts"><button class="btn" id="bClr">SKORLARI SİL</button><button class="btn" data-close>KAPAT</button></div>
     </div>
@@ -152,15 +153,60 @@ const LEVELS=[
 // ====== Durum ======
 let grid,items,hens,lifts,duck,pl,eggsLeft,score=0,lives=5,lvl=1,cycle=0,bonus=1000,time=900,nextLife=10000,tick=0;
 let state='title',timer=0,frame=0,prevState='play',titleFrames=0;
+// ====== FIREBASE (ortak En İyi 10) ======
+// Firebase konsolu > Proje ayarları > Uygulamalarınız > Web uygulaması > "firebaseConfig" nesnesini buraya yapıştır.
+// null kalırsa skorlar yalnızca bu cihazda (tarayıcıda) tutulur.
+const FIREBASE_CONFIG={
+  apiKey:"AIzaSyDS0jrtG-DqNR0SMyb-lJ34uFkBKTJ76Nc",
+  authDomain:"yumurta-107ae.firebaseapp.com",
+  projectId:"yumurta-107ae",
+  storageBucket:"yumurta-107ae.firebasestorage.app",
+  messagingSenderId:"365602502391",
+  appId:"1:365602502391:web:3bc56edbf47766fee805f2",
+  measurementId:"G-YXN1W4QD64"
+};
+const FB_COLLECTION='yumurta_skorlar';
+const FB_SDK='https://cdn.jsdelivr.net/npm/firebase@10.14.1/';
+let onlineState=FIREBASE_CONFIG?'connecting':'off',fbDb=null,fbTimer=0;
+function loadScript(src){return new Promise((res,rej)=>{const t=document.createElement('script');t.src=src;t.onload=res;t.onerror=()=>rej(new Error('yüklenemedi: '+src));document.head.appendChild(t);});}
+function fbErr(err){console.warn('Firebase:',err);clearTimeout(fbTimer);onlineState='error';scores=localScores;hi=Math.max(hi,scores.length?scores[0].s:0);refreshSettings();}
+async function initFirebase(){
+  if(!FIREBASE_CONFIG)return;
+  fbTimer=setTimeout(()=>{if(onlineState==='connecting')fbErr(new Error('zaman aşımı'));},10000);
+  try{
+    await loadScript(FB_SDK+'firebase-app-compat.js');
+    await loadScript(FB_SDK+'firebase-firestore-compat.js');
+    const app=firebase.apps.length?firebase.app():firebase.initializeApp(FIREBASE_CONFIG);
+    fbDb=app.firestore();
+    fbDb.collection(FB_COLLECTION).orderBy('s','desc').limit(10).onSnapshot(snap=>{
+      clearTimeout(fbTimer);
+      globalScores=snap.docs.map(d=>{const v=d.data();return {id:d.id,n:String(v.n||'?').slice(0,10),s:Math.max(0,+v.s||0),l:Math.max(1,+v.l||1),d:+v.d||Date.now()};});
+      onlineState='on';scores=globalScores;
+      if(state==='title'||state==='over')hi=scores.length?scores[0].s:0;else hi=Math.max(hi,scores.length?scores[0].s:0);
+      refreshSettings();
+    },fbErr);
+  }catch(err){fbErr(err);}
+}
+
 // --- En iyi 10 ---
 const SK='yumurtaAvcisiSkorlar';
-let scores=[],lastName='',lastEntry=-1,pendingEntry=false;
-try{scores=JSON.parse(localStorage.getItem(SK)||'[]')||[];lastName=localStorage.getItem(SK+'Ad')||'';}catch(e){}
-if(!Array.isArray(scores))scores=[];
-try{const old=+localStorage.getItem('yumurtaAvcisiHi')||0;if(old>0&&!scores.length)scores=[{n:'OYUNCU',s:old,l:1,d:Date.now()}];}catch(e){}
-const saveScores=()=>{try{localStorage.setItem(SK,JSON.stringify(scores))}catch(e){}};
+let localScores=[],globalScores=[],scores=[],lastName='',lastKey='',pendingEntry=false;
+try{localScores=JSON.parse(localStorage.getItem(SK)||'[]')||[];lastName=localStorage.getItem(SK+'Ad')||'';}catch(e){}
+if(!Array.isArray(localScores))localScores=[];
+try{const old=+localStorage.getItem('yumurtaAvcisiHi')||0;if(old>0&&!localScores.length)localScores=[{n:'OYUNCU',s:old,l:1,d:Date.now()}];}catch(e){}
+scores=localScores;
+const saveScores=()=>{try{localStorage.setItem(SK,JSON.stringify(localScores))}catch(e){}};
 const qualifies=s=>s>0&&(scores.length<10||s>scores[scores.length-1].s);
-function addEntry(n,s,l){const e={n,s,l,d:Date.now()};scores.push(e);scores.sort((a,b)=>b.s-a.s||a.d-b.d);scores=scores.slice(0,10);saveScores();return scores.indexOf(e);}
+const keyOf=e=>e.id||('L'+e.d);
+const isLast=e=>!!e&&!!lastKey&&keyOf(e)===lastKey;
+function addEntry(n,s,l){
+  const e={n,s,l,d:Date.now()};
+  localScores.push(e);localScores.sort((a,b)=>b.s-a.s||a.d-b.d);localScores=localScores.slice(0,10);saveScores();
+  lastKey=keyOf(e);
+  if(onlineState==='on'){
+    fbDb.collection(FB_COLLECTION).add({n,s,l,d:e.d}).then(ref=>{lastKey=ref.id;refreshSettings();}).catch(fbErr);
+  }else scores=localScores;
+}
 let hi=scores.length?scores[0].s:0;
 
 function build(L){
@@ -193,7 +239,7 @@ function resetActors(){
   duck={free:cycle>=1,x:4,y:4,vx:0,vy:0,delay:160,anim:0,dir:1};
   time=900;tick=0;
 }
-function startGame(){hi=scores.length?scores[0].s:0;lastEntry=-1;score=0;lives=5;lvl=1;nextLife=10000;loadLevel();}
+function startGame(){hi=scores.length?scores[0].s:0;lastKey='';score=0;lives=5;lvl=1;nextLife=10000;loadLevel();}
 
 // ====== Ses (beeper) ======
 let AC=null,muted=false;
@@ -212,7 +258,7 @@ const sClear=()=>{[523,659,784,1047,784,1047].forEach((f,i)=>beep(f,.09,.04,0,i*
 const sLife=()=>{[660,880,660,880,1320].forEach((f,i)=>beep(f,.06,.04,0,i*.07));};
 
 // ====== Giriş ======
-const keys={l:0,r:0,u:0,d:0};let jumpQ=false;
+const keys={l:0,r:0,u:0,d:0,j:0};let jumpQ=false;
 // --- Tuş atamaları (ayarlardan değiştirilebilir) ---
 const ACTIONS=[['l','Sola yürü'],['r','Sağa yürü'],['u','Yukarı / tırman'],['d','Aşağı / in'],['j','Zıpla'],['p','Duraklat'],['m','Ses aç/kapa']];
 const DEF_BINDS={l:['ArrowLeft','KeyA'],r:['ArrowRight','KeyD'],u:['ArrowUp','KeyW'],d:['ArrowDown','KeyS'],j:['Space','KeyZ'],p:['KeyP',''],m:['KeyM','']};
@@ -237,18 +283,18 @@ addEventListener('keydown',e=>{
   if(uiOpen){if(e.code==='Escape'){e.preventDefault();closeUI();}return;}
   const a=actionOf(e.code);
   if(a||e.code==='Enter'||e.code==='Escape')e.preventDefault();
-  if(a&&'lrud'.includes(a)){keys[a]=1;initAudio();}
+  if(a&&'lrudj'.includes(a)){keys[a]=1;initAudio();}
   if(e.repeat)return;
   if(a==='j'||e.code==='Enter')pressJump();
   if(a==='p'||e.code==='Escape')togglePause();
   if(a==='m'){muted=!muted;refreshSettings();}
 });
-addEventListener('keyup',e=>{const a=actionOf(e.code);if(a&&'lrud'.includes(a))keys[a]=0;});
-addEventListener('blur',()=>{keys.l=keys.r=keys.u=keys.d=0;});
+addEventListener('keyup',e=>{const a=actionOf(e.code);if(a&&'lrudj'.includes(a))keys[a]=0;});
+addEventListener('blur',()=>{keys.l=keys.r=keys.u=keys.d=keys.j=0;});
 document.querySelectorAll('#touch button').forEach(b=>{
   const k=b.dataset.k;
-  const on=e=>{e.preventDefault();initAudio();b.classList.add('on');if(k==='j')pressJump();else keys[k]=1;};
-  const off=e=>{e.preventDefault();b.classList.remove('on');if(k!=='j')keys[k]=0;};
+  const on=e=>{e.preventDefault();initAudio();b.classList.add('on');keys[k]=1;if(k==='j')pressJump();};
+  const off=e=>{e.preventDefault();b.classList.remove('on');keys[k]=0;};
   b.addEventListener('pointerdown',on);['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,off));
 });
 cv.addEventListener('pointerdown',()=>{if(state==='title'||state==='over')pressJump();});
@@ -257,13 +303,13 @@ cv.addEventListener('pointerdown',()=>{if(state==='title'||state==='over')pressJ
 function sideBlocked(nx,y,dir){const col=(dir>0?nx+7:nx)>>3,r0=Math.floor((y-15)/8),r1=Math.floor((y-1)/8);
   for(let r=r0;r<=r1;r++)if(solid(col,r))return true;return false;}
 function updPlayer(){
-  const p=pl,L=keys.l,R=keys.r,U=keys.u,D=keys.d,J=jumpQ;jumpQ=false;
+  const p=pl,L=keys.l,R=keys.r,U=keys.u,D=keys.d,J=jumpQ||keys.j;jumpQ=false;
   const cxc=()=>(p.x+4)>>3;
   if(p.state==='walk'||p.state==='lift'){
     if(p.state==='lift')p.y=p.lift.lf.ys[p.lift.i];
     if(p.state==='walk'&&(U||D)){
       const c=cxc(),r=p.y>>3;
-      if(Math.abs(p.x-c*8)<=3&&((U&&ladder(c,r-1))||(D&&ladder(c,r)))){p.x=c*8;p.state='climb';p.anim=0;return;}
+      if(Math.abs(p.x-c*8)<=3&&((U&&ladder(c,r-1))||(D&&ladder(c,r)))){p.x=c*8;p.state='climb';p.anim=0;p.cy0=p.y;return;}
     }
     if(J){p.state='jump';p.vy=-JV;p.dx=L?-JDX:R?JDX:0;if(p.dx)p.dir=Math.sign(p.dx);p.lift=null;sJump();return;}
     const mv=L?-1:R?1:0;
@@ -278,16 +324,22 @@ function updPlayer(){
   }
   if(p.state==='climb'){
     const c=p.x>>3;
+    if(L||R){ // ara katlarda da çıkabilsin
+      const b=Math.round(p.y/8)*8,dir=L?-1:1,vert=U||D;
+      // ↑/↓ basılıyken: yalnızca girilen kattan farklı bir kata tam gelince çık (girişte takılmasın)
+      // ↑/↓ bırakılmışken: en yakın kata (±4 px) otur ve çık
+      const ok=vert?(p.y===b&&b!==p.cy0):Math.abs(p.y-b)<=4;
+      if(ok&&solid(c,b>>3)&&(solid(c+dir,b>>3)||solid(c-dir,b>>3))){p.y=b;p.dir=dir;p.state='walk';p.anim=0;return;}
+    }
     if(U&&ladder(c,(p.y-1)>>3)){p.y--;p.anim++;if((p.anim&7)===0)sStep();}
     else if(D&&ladder(c,p.y>>3)){p.y++;p.anim++;if((p.anim&7)===0)sStep();}
     const onFloor=(p.y&7)===0&&solid(c,p.y>>3);
-    if((L||R)&&onFloor){p.dir=L?-1:1;p.state='walk';return;}
     if(!ladder(c,(p.y-1)>>3)&&!ladder(c,p.y>>3)&&!onFloor){p.state='fall';p.vy=0;p.dx=0;}
     return;
   }
   // havada (zıplama / düşme)
   if(U||D){const c=cxc();if(Math.abs(p.x-c*8)<=2){const yi=Math.round(p.y);
-    if((U&&ladder(c,(yi-1)>>3))||(D&&ladder(c,yi>>3))){p.x=c*8;p.y=yi;p.state='climb';p.dx=0;p.vy=0;return;}}}
+    if((U&&ladder(c,(yi-1)>>3))||(D&&ladder(c,yi>>3))){p.x=c*8;p.y=yi;p.cy0=-999;p.state='climb';p.dx=0;p.vy=0;return;}}}
   if(p.dx){const nx=p.x+p.dx;if(nx<0||nx>W-8||sideBlocked(nx,p.y,p.dx)){p.dx=-p.dx;p.dir=Math.sign(p.dx);}else p.x=nx;}
   p.vy=Math.min(p.vy+GR,MAXF);
   let ny=p.y+p.vy;const c=cxc();
@@ -382,7 +434,7 @@ function step(){
     case 'play':stepPlay();break;
     case 'dying':
       if(--timer<=0){lives--;
-        if(lives<=0){state='over';timer=60;pendingEntry=qualifies(score);keys.l=keys.r=keys.u=keys.d=0;}
+        if(lives<=0){state='over';timer=60;pendingEntry=qualifies(score);keys.l=keys.r=keys.u=keys.d=keys.j=0;}
         else{resetActors();state='ready';timer=70;}}
       break;
     case 'clear':
@@ -489,11 +541,11 @@ function drawTitle(){
   txt('EN YÜKSEK '+String(hi).padStart(6,'0'),W/2,180,P.Y,8,'center');
 }
 function drawScoreTable(){
-  txt('— EN İYİ 10 —',W/2,52,P.W,8,'center');
+  txt(onlineState==='on'?'— EN İYİ 10 · ONLINE —':'— EN İYİ 10 —',W/2,52,P.W,8,'center');
   txt('NO',16,66,P.M);txt('AD',48,66,P.M);txt('SKOR',144,66,P.M);txt('SAHNE',208,66,P.M);
   for(let i=0;i<10;i++){
     const e=scores[i],y=78+i*9;
-    const col=i===lastEntry?((frame>>3)&1?P.W:P.Y):i===0?P.Y:i<3?P.C:P.w;
+    const col=isLast(e)?((frame>>3)&1?P.W:P.Y):i===0?P.Y:i<3?P.C:P.w;
     txt(String(i+1).padStart(2,' ')+'.',16,y,col);
     if(e){txt(String(e.n).slice(0,10),48,y,col);txt(String(e.s).padStart(6,'0'),144,y,col);txt(String(e.l).padStart(2,'0'),216,y,col);}
     else{txt('..........',48,y,P.b);txt('------',144,y,P.b);txt('--',216,y,P.b);}
@@ -524,7 +576,7 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let autoPaused=false,clrArmed=false;
 function openUI(m){
-  uiOpen=true;keys.l=keys.r=keys.u=keys.d=0;
+  uiOpen=true;keys.l=keys.r=keys.u=keys.d=keys.j=0;
   if(state==='play'){prevState='play';state='paused';autoPaused=true;}
   m.classList.add('open');
 }
@@ -544,9 +596,12 @@ function refreshSettings(){
     [0,1].map(i=>{const w=capture&&capture.a===a&&capture.i===i;return `<button class="key${w?' wait':''}" data-a="${a}" data-i="${i}">${w?'TUŞA BAS…':esc(keyName(binds[a][i]))}</button>`}).join('')+'</div>').join('');
   $('bSnd').textContent='SES: '+(muted?'KAPALI':'AÇIK');
   $('scRows').innerHTML=scores.length?scores.map((e,i)=>{const d=new Date(e.d);
-    return `<tr class="${i===lastEntry?'me':''}"><td>${i+1}.</td><td>${esc(e.n)}</td><td class="n">${String(e.s).padStart(6,'0')}</td><td class="n">${esc(e.l)}</td><td class="n">${d.getDate()}.${d.getMonth()+1}.${d.getFullYear()}</td></tr>`}).join('')
+    return `<tr class="${isLast(e)?'me':''}"><td>${i+1}.</td><td>${esc(e.n)}</td><td class="n">${String(e.s).padStart(6,'0')}</td><td class="n">${esc(e.l)}</td><td class="n">${d.getDate()}.${d.getMonth()+1}.${d.getFullYear()}</td></tr>`}).join('')
     :'<tr><td colspan="5" style="color:#888">Henüz skor yok. İlk rekor senin olsun!</td></tr>';
-  $('bClr').textContent=clrArmed?'EMİN MİSİN? TEKRAR BAS':'SKORLARI SİL';
+  $('bClr').textContent=clrArmed?'EMİN MİSİN? TEKRAR BAS':'BU CİHAZDAKİ SKORLARI SİL';
+  $('bClr').hidden=onlineState==='on';
+  $('scStat').innerHTML={on:'<span style="color:#00FF00">● ONLINE</span> — herkesin skorları (Firebase)',connecting:'<span style="color:#FFFF00">● BAĞLANIYOR…</span> — şimdilik bu cihazın skorları',
+    error:'<span style="color:#FF0000">● BAĞLANAMADI</span> — bu cihazın skorları gösteriliyor',off:'<span style="color:#888">● ÇEVRİMDIŞI</span> — Firebase ayarı yok, skorlar bu cihazda'}[onlineState];
   const h=a=>'<b>'+esc(actName(a))+'</b>';
   $('help').innerHTML=`${h('l')} ${h('r')} yürü &nbsp; ${h('u')} ${h('d')} merdiven &nbsp; ${h('j')} zıpla &nbsp; ${h('p')} duraklat &nbsp; ${h('m')} ses`;
 }
@@ -571,7 +626,7 @@ $('bSc').addEventListener('click',e=>{e.currentTarget.blur();openSettings('score
 $('bSnd').addEventListener('click',()=>{muted=!muted;initAudio();refreshSettings();});
 $('bDef').addEventListener('click',()=>{binds=JSON.parse(JSON.stringify(DEF_BINDS));keyLabels={};saveBinds();refreshSettings();});
 $('bClr').addEventListener('click',()=>{if(!clrArmed){clrArmed=true;refreshSettings();setTimeout(()=>{clrArmed=false;refreshSettings();},3000);return;}
-  clrArmed=false;scores=[];lastEntry=-1;hi=score;saveScores();refreshSettings();});
+  clrArmed=false;localScores=[];if(onlineState!=='on')scores=localScores;lastKey='';hi=score;saveScores();refreshSettings();});
 function openNameEntry(){
   const rank=scores.filter(e=>e.s>=score).length+1;
   $('nameInfo').innerHTML=`SKOR <span style="color:#FFFF00">${String(score).padStart(6,'0')}</span><br>EN İYİ 10'DA <span style="color:#00FFFF">${rank}.</span> SIRA — ADINI YAZ:`;
@@ -581,11 +636,12 @@ $('nameForm').addEventListener('submit',e=>{
   e.preventDefault();
   const n=($('nameIn').value.trim()||'OYUNCU').toLocaleUpperCase('tr').slice(0,10);
   lastName=n;try{localStorage.setItem(SK+'Ad',n)}catch(err){}
-  lastEntry=addEntry(n,score,lvl);hi=scores[0].s;pendingEntry=false;
+  addEntry(n,score,lvl);hi=Math.max(score,scores.length?scores[0].s:0);pendingEntry=false;
   $('mName').classList.remove('open');uiOpen=false;$('nameIn').blur();
   state='title';titleFrames=130+420;refreshSettings();
 });
 refreshSettings();
+initFirebase();
 
 // ====== Boyutlandırma & döngü ======
 function fit(){
