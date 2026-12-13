@@ -123,8 +123,8 @@ const LEVELS=[
   eggs:[[1,21],[30,21],[8,16],[30,16],[12,16],[2,11],[29,11],[23,11],[0,6],[15,6],[31,6],[7,6]],
   seeds:[[10,21],[22,21],[17,16],[9,11],[25,11],[13,6]],
   hens:[[24,21],[22,11],[12,6]],player:[6,21],lifts:[]},
- {plat:[[21,0,13],[21,18,31],[16,0,12],[16,19,31],[11,2,13],[11,18,29],[6,0,13],[6,18,31]],
-  lad:[[2,16,21],[10,16,21],[22,16,21],[29,16,21],[5,11,16],[12,11,16],[20,11,16],[27,11,16],[3,6,11],[11,6,11],[21,6,11],[28,6,11]],
+ {plat:[[21,0,13],[21,18,31],[16,0,13],[16,18,31],[11,2,13],[11,18,29],[6,0,13],[6,18,31]],
+  lad:[[2,16,21],[10,16,21],[22,16,21],[29,16,21],[5,11,16],[12,11,16],[20,11,16],[27,11,16],[3,6,11],[11,6,11],[21,6,11],[28,6,11],[13,6,16],[18,6,16]],
   eggs:[[0,21],[31,21],[7,16],[25,16],[13,11],[18,11],[0,6],[31,6],[9,6],[23,6],[13,6],[18,6]],
   seeds:[[6,21],[26,21],[8,11],[24,11],[4,6],[27,6]],
   hens:[[20,21],[8,6],[26,11]],player:[4,21],lifts:[15]},
@@ -134,7 +134,7 @@ const LEVELS=[
   seeds:[[16,21],[3,16],[28,16],[9,11],[22,11],[18,6]],
   hens:[[14,21],[24,11],[6,6],[27,6]],player:[6,21],lifts:[]},
  {plat:[[21,0,21],[21,26,31],[16,0,8],[16,11,21],[16,26,31],[11,0,4],[11,7,21],[11,26,31],[6,0,11],[6,14,21],[6,26,31]],
-  lad:[[28,6,21],[4,16,21],[15,16,21],[2,11,16],[12,11,16],[19,11,16],[8,6,11],[17,6,11]],
+  lad:[[28,6,21],[21,6,21],[26,6,16],[4,16,21],[15,16,21],[2,11,16],[12,11,16],[19,11,16],[8,6,11],[17,6,11]],
   eggs:[[0,21],[20,21],[31,21],[0,16],[8,16],[31,16],[0,11],[14,11],[0,6],[21,6],[11,6],[31,6]],
   seeds:[[10,21],[26,16],[4,11],[5,6],[27,6],[16,6]],
   hens:[[12,21],[18,11],[6,6],[28,11]],player:[2,21],lifts:[23]},
@@ -144,7 +144,7 @@ const LEVELS=[
   seeds:[[10,21],[22,21],[13,16],[19,16],[16,6],[4,11],[27,11]],
   hens:[[20,21],[9,16],[3,11],[28,11],[14,6]],player:[2,21],lifts:[]},
  {plat:[[21,0,5],[21,10,21],[21,26,31],[16,0,5],[16,10,21],[16,26,31],[11,0,5],[11,10,21],[11,26,31],[6,0,5],[6,10,21],[6,26,31]],
-  lad:[[2,6,11],[4,11,21],[29,6,11],[27,11,21],[12,16,21],[19,11,16],[13,6,11]],
+  lad:[[2,6,11],[4,11,21],[29,6,11],[27,11,21],[12,16,21],[19,11,16],[13,6,11],[10,6,16],[21,11,21],[5,6,11]],
   eggs:[[0,21],[31,21],[15,21],[5,16],[26,16],[10,11],[21,11],[0,6],[31,6],[16,6],[5,6],[26,6]],
   seeds:[[11,21],[20,16],[14,11],[11,6],[20,6],[3,6],[28,6]],
   hens:[[17,21],[14,16],[19,6],[12,6],[28,21]],player:[1,21],lifts:[7,23]}
@@ -300,8 +300,9 @@ document.querySelectorAll('#touch button').forEach(b=>{
 cv.addEventListener('pointerdown',()=>{if(state==='title'||state==='over')pressJump();});
 
 // ====== Oyuncu ======
-function sideBlocked(nx,y,dir){const col=(dir>0?nx+7:nx)>>3,r0=Math.floor((y-15)/8),r1=Math.floor((y-1)/8);
-  for(let r=r0;r<=r1;r++)if(solid(col,r))return true;return false;}
+function sideBlocked(nx,y,dir,air){const col=(dir>0?nx+7:nx)>>3,r0=Math.floor((y-15)/8),r1=Math.floor((y-1)/8);
+  // havadayken merdivenin geçtiği platform karesi (+) duvar sayılmaz: yandan atlayıp merdivene tutunulabilsin
+  for(let r=r0;r<=r1;r++)if(solid(col,r)&&!(air&&tile(col,r)==='+'))return true;return false;}
 function updPlayer(){
   const p=pl,L=keys.l,R=keys.r,U=keys.u,D=keys.d,J=jumpQ||keys.j;jumpQ=false;
   const cxc=()=>(p.x+4)>>3;
@@ -338,9 +339,9 @@ function updPlayer(){
     return;
   }
   // havada (zıplama / düşme)
-  if(U||D){const c=cxc();if(Math.abs(p.x-c*8)<=2){const yi=Math.round(p.y);
-    if((U&&ladder(c,(yi-1)>>3))||(D&&ladder(c,yi>>3))){p.x=c*8;p.y=yi;p.cy0=-999;p.state='climb';p.dx=0;p.vy=0;return;}}}
-  if(p.dx){const nx=p.x+p.dx;if(nx<0||nx>W-8||sideBlocked(nx,p.y,p.dx)){p.dx=-p.dx;p.dir=Math.sign(p.dx);}else p.x=nx;}
+  if(U||D){const c=cxc();if(Math.abs(p.x-c*8)<=4){const yi=Math.round(p.y);
+    if(ladder(c,(yi-1)>>3)||ladder(c,(yi-9)>>3)||(D&&ladder(c,yi>>3))){p.x=c*8;p.y=yi;p.cy0=-999;p.state='climb';p.dx=0;p.vy=0;return;}}}
+  if(p.dx){const nx=p.x+p.dx;if(nx<0||nx>W-8||sideBlocked(nx,p.y,p.dx,true)){p.dx=-p.dx;p.dir=Math.sign(p.dx);}else p.x=nx;}
   p.vy=Math.min(p.vy+GR,MAXF);
   let ny=p.y+p.vy;const c=cxc();
   if(p.vy<0){
@@ -517,19 +518,67 @@ function drawActors(){
   const ds=((duck.anim>>4)&1?duck2:duck1)[duck.free&&duck.delay<=0?duck.dir:1];
   ctx.drawImage(ds,Math.round(duck.x),Math.round(duck.y)+TOP);
 }
+
+// ====== Logo ======
+// Kabuğundan çıkan civciv (piksel çizim) — hem başlıkta hem sekme simgesinde
+function makeEggIcon(){
+  const w=24,h=30,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
+  const px=(i,j,col)=>{x.fillStyle=col;x.fillRect(i,j,1,1);};
+  const zig=i=>15+[0,1,2,1][i&3];
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const body=(i-12)**2/49+(j-15)**2/49<=1, head=(i-12)**2+(j-9)**2<=30;
+    if(body||head)px(i,j,P.Y);
+  }
+  px(14,8,'#000');px(14,7,'#000');px(18,10,P.R);px(19,10,P.R);px(18,11,P.R); // göz + gaga
+  px(7,15,P.y);px(6,16,P.y);px(8,16,P.y); // kanat
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){ // alt kabuk
+    if((i-12)**2/121+(j-18)**2/121<=1&&j>=zig(i)){px(i,j,(i>12&&(i-12)**2/121+(j-18)**2/121>0.5)?P.c:P.W);}
+  }
+  for(let i=4;i<21;i+=4)px(i,zig(i)+1,P.c); // çatlak gölgesi
+  for(let j=0;j<6;j++)for(let i=0;i<w;i++){ // başındaki kabuk parçası
+    if((i-11)**2/42+(j-5)**2/20<=1&&j<=4-(i&1))px(i,j,j<2?P.W:(i>13?P.c:P.W));
+  }
+  return c;
+}
+const eggIcon=makeEggIcon();
+const logoCv=document.createElement('canvas');logoCv.width=W*S;logoCv.height=40*S;
+const logoCx=logoCv.getContext('2d');
+const maskCv=document.createElement('canvas');maskCv.width=W*S;maskCv.height=40*S;const maskCx=maskCv.getContext('2d');
+const STRIPES=[P.W,P.W,P.Y,P.Y,P.Y,P.Y,P.y,P.Y,P.R,P.R,P.R,P.m,P.M,P.M,P.r,P.r];
+function drawLogo(x0,y0){
+  const lc=logoCx,mc=maskCx;
+  mc.setTransform(1,0,0,1,0,0);mc.clearRect(0,0,maskCv.width,maskCv.height);mc.setTransform(S,0,0,S,0,0);
+  mc.font=`16px ${FONT}`;mc.textBaseline='top';mc.textAlign='left';mc.fillStyle='#fff';
+  mc.fillText('YUMURTA',76,2);mc.fillText('AVCISI',92,21);
+  lc.setTransform(1,0,0,1,0,0);lc.globalCompositeOperation='source-over';lc.clearRect(0,0,logoCv.width,logoCv.height);lc.setTransform(S,0,0,S,0,0);
+  const sh=(frame>>3)%STRIPES.length; // renk bantları yavaşça akar
+  for(let i=0;i<19;i++){lc.fillStyle=STRIPES[(i+sh)%STRIPES.length];lc.fillRect(0,1+i,W,1);lc.fillRect(0,20+i,W,1);}
+  lc.setTransform(1,0,0,1,0,0);lc.globalCompositeOperation='destination-in';lc.drawImage(maskCv,0,0);lc.globalCompositeOperation='source-over';
+  // gölge
+  ctx.font=`16px ${FONT}`;ctx.textBaseline='top';ctx.textAlign='left';ctx.fillStyle=P.B;
+  ctx.fillText('YUMURTA',x0+78,y0+4);ctx.fillText('AVCISI',x0+94,y0+23);
+  ctx.drawImage(logoCv,0,0,logoCv.width,logoCv.height,x0,y0,W,40);
+  // civciv biraz zıplar
+  const b=((frame>>4)&3)===0?-2:0;
+  ctx.drawImage(eggIcon,x0+40,y0+6+b);
+  ctx.fillStyle=P.b;ctx.fillRect(x0+38,y0+37,28,1);
+}
+(function setFavicon(){try{const c=document.createElement('canvas');c.width=32;c.height=32;const x=c.getContext('2d');
+  x.imageSmoothingEnabled=false;x.drawImage(eggIcon,4,1);const l=document.createElement('link');l.rel='icon';l.href=c.toDataURL();document.head.appendChild(l);}catch(e){}})();
+
 function drawTitle(){
   ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
-  txt('YUMURTA AVCISI',W/2+1,15,P.R,16,'center');txt('YUMURTA AVCISI',W/2,14,P.Y,16,'center');
-  txt('ZX SPECTRUM TARZI PLATFORM',W/2,38,P.C,8,'center');
+  drawLogo(0,4);
   // vitrin
   const t=titleFrames;
   if(t>=130&&Math.floor((t-130)/420)%2===1){drawScoreTable();return;}
+  txt('ZX SPECTRUM TARZI',W/2,48,P.C,8,'center');
   for(let c=0;c<COLS;c++)ctx.drawImage(tBrick[0],c*8,80);
   ctx.drawImage(tLadder,200,56);ctx.drawImage(tLadder,200,64);ctx.drawImage(tLadder,200,72);
   ctx.drawImage(sEggImg,56,72);ctx.drawImage(sEggImg,152,72);ctx.drawImage(sSeedImg,104,72);
   const hx=(t*0.6)%300-30;ctx.drawImage(((t>>3)&1?hWalk1:hWalk2)[1],hx,64);
   const kx=W-((t*0.5+120)%300)+20;ctx.drawImage(((t>>3)&1?henW1:henW2)[0],kx,64);
-  ctx.drawImage((((t>>4)&1)?duck1:duck2)[0],20+Math.sin(t/30)*6,44+Math.cos(t/25)*4);
+  ctx.drawImage((((t>>4)&1)?duck1:duck2)[0],216+Math.sin(t/30)*5,52+Math.cos(t/25)*3);
   txt('12 YUMURTAYI TOPLA, TAVUKLARA',W/2,96,P.W,8,'center');
   txt('DOKUNMA, YEMLER BONUS VERİR.',W/2,106,P.W,8,'center');
   const k1=a=>keyName(binds[a][0]||binds[a][1]);
